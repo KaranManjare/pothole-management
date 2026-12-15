@@ -1,0 +1,22 @@
+.env
+.env.local
+.env.*
+!.env.example
+!.env.*.example
+__pycache__/
+*.py[cod]
+*.db
+*.sqlite
+*.sqlite3
+.venv/
+uploads/
+node_modules/
+dist/
+build/
+certs/
+
+# Local editor and operating system files
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
