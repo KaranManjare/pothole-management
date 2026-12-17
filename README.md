@@ -60,6 +60,8 @@ python -m app.create_admin
 
 The password must be at least 12 characters. Sign in to the staff area at `/staff`. Public registration creates citizen accounts; administrators can create repair authority accounts from the staff dashboard.
 
+Administrators can assign, reassign, or cancel repair work from the reports queue. Reassignment and cancellation keep the previous assignment and its evidence in the report history. Authorities start work from their assigned queue and mark a repair complete by attaching a completion photo; the app then records the completed assignment and report status together. Removing an authority deactivates its account and cancels active work while keeping its history.
+
 ## Mobile camera and location (optional)
 
 Camera and GPS access on a phone requires HTTPS. From `frontend/`, run `npm run setup:https`, then restart `npm run dev`. On the phone, open the HTTPS address printed by the script while connected to the same Wi-Fi, and install `frontend/certs/roadkind-local-ca.crt` as a trusted certificate. If your computer's Wi-Fi IP changes, rerun the setup script and use the new address.

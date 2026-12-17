@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session, joinedload
 from app.config import settings
 from app.database import get_db
 from app.geocoding import reverse_geocode
-from app.models import PotholeReport, ReportImage, StatusHistory, User
+from app.models import ACTIVE_ASSIGNMENT_STATUSES, PotholeReport, ReportImage, StatusHistory, User
 from app.schemas import ReportCreate, ReportOut, StatusUpdate
 from app.security import get_current_user, require_roles
 from app.services import assess_severity, nearby_open_report
@@ -130,10 +130,22 @@ def update_report_status(report_id: int, data: StatusUpdate, db: Session = Depen
     if user.role not in {"admin", "authority"}:
         raise HTTPException(status_code=403, detail="Only administrators and assigned authorities can update report status")
     if user.role == "authority":
-        assigned = any(a.authority and a.authority.email and a.authority.email.lower() == user.email.lower() for a in report.assignments)
-        if not assigned:
-            raise HTTPException(status_code=403, detail="This report is not assigned to your authority")
+        raise HTTPException(status_code=403, detail="Use your active assignment to update repair progress")
+    if data.status == "repaired":
+        raise HTTPException(status_code=409, detail="Complete the active repair assignment with photo evidence to mark this report repaired")
+    if data.status in {"assigned", "in_progress"}:
+        raise HTTPException(status_code=409, detail="Use the assignment actions to update repair progress")
     report.status = data.status
-    db.add(StatusHistory(report_id=report_id, status=data.status, changed_by=user.user_id, note=data.note))
+    history_note = data.note
+    if user.role == "admin" and data.status == "rejected":
+        cancelled_authorities = []
+        for assignment in report.assignments:
+            if assignment.assignment_status in ACTIVE_ASSIGNMENT_STATUSES:
+                assignment.assignment_status = "cancelled"
+                cancelled_authorities.append(assignment.authority.authority_name)
+        if cancelled_authorities:
+            cancellation_note = f"Active assignments cancelled for {', '.join(cancelled_authorities)}"
+            history_note = f"{data.note.strip()} · {cancellation_note}" if data.note and data.note.strip() else cancellation_note
+    db.add(StatusHistory(report_id=report_id, status=data.status, changed_by=user.user_id, note=history_note))
     db.commit()
     return fetch_report(db, report_id)

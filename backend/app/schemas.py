@@ -149,6 +149,20 @@ class AssignmentCreate(BaseModel):
     authority_id: int
 
 
+class AssignmentReassign(BaseModel):
+    authority_id: int
+    note: str | None = Field(default=None, max_length=500)
+
+
+class AssignmentStatusUpdate(BaseModel):
+    assignment_status: Literal["accepted", "in_progress", "declined"]
+    note: str | None = Field(default=None, max_length=500)
+
+
+class AssignmentAction(BaseModel):
+    note: str | None = Field(default=None, max_length=500)
+
+
 class StatusUpdate(BaseModel):
     status: Literal["reported", "under_review", "assigned", "in_progress", "repaired", "rejected"]
     note: str | None = Field(default=None, max_length=500)

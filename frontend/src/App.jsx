@@ -31,6 +31,8 @@ const ago = (value) => {
   return hours < 24 ? `${hours}h ago` : `${Math.round(hours / 24)}d ago`
 }
 const labelStatus = (value = '') => value.replaceAll('_', ' ').replace(/\b\w/g, (c) => c.toUpperCase())
+const activeAssignmentStatuses = new Set(['assigned', 'accepted', 'in_progress'])
+const currentAssignment = (report) => report.assignments?.filter((assignment) => activeAssignmentStatuses.has(assignment.assignment_status)).at(-1) || null
 
 function Brand({ light = false }) {
   return <div className={`brand ${light ? 'brand-light' : ''}`}><span className="brand-mark"><MapPin size={17} fill="currentColor" /></span><span>roadkind</span></div>
@@ -95,6 +97,17 @@ function App() {
     catch (e) { setError(e.message) }
   }, [])
 
+  const refreshAuthorities = useCallback(async () => {
+    if (!token) { setAuthorities([]); return }
+    try {
+      const [active, inactive] = await Promise.all([
+        request('/authorities', { token }),
+        request('/authorities?active=false', { token }),
+      ])
+      setAuthorities([...active, ...inactive])
+    } catch (e) { setError(e.message) }
+  }, [token])
+
   useEffect(() => {
     if (!token) return
     request('/auth/me', { token }).then((profile) => {
@@ -112,9 +125,9 @@ function App() {
   useEffect(() => {
     if (!token) { setReports([]); return }
     refreshReports()
-    request('/authorities', { token }).then(setAuthorities).catch(() => {})
+    refreshAuthorities()
     request('/facilities', { token }).then(setFacilities).catch(() => {})
-  }, [token, refreshReports])
+  }, [token, refreshReports, refreshAuthorities])
 
   useEffect(() => {
     if (!notice && !error) return
@@ -171,15 +184,16 @@ function App() {
   const submitRepair = async (assignmentId, status, note, image) => {
     setBusy(true); setError('')
     try {
-      if (image) {
-        const form = new FormData(); form.append('image', image)
-        await request(`/assignments/${assignmentId}/evidence`, { method: 'POST', token, form })
+      if (status === 'completed') {
+        const form = new FormData()
+        form.append('image', image)
+        form.append('note', note || 'Repair completed')
+        await request(`/assignments/${assignmentId}/complete`, { method: 'POST', token, form })
+      } else {
+        await request(`/assignments/${assignmentId}/status`, { method: 'PATCH', token, body: { assignment_status: status, note } })
       }
-      if (status) await request(`/assignments/${assignmentId}/status?assignment_status=${encodeURIComponent(status)}`, { method: 'PATCH', token })
-      const report = reports.find((item) => item.assignments?.some((a) => a.assignment_id === assignmentId))
-      if (report && status === 'in_progress') await request(`/reports/${report.report_id}/status`, { method: 'PATCH', token, body: { status: 'in_progress', note: note || 'Repair work started' } })
-      if (report && status === 'completed') await request(`/reports/${report.report_id}/status`, { method: 'PATCH', token, body: { status: 'repaired', note } })
-      await refreshReports(); setNotice('Repair update saved.')
+      await Promise.all([refreshReports(), refreshPublicReports()])
+      setNotice(status === 'completed' ? 'Repair completed and evidence saved.' : status === 'declined' ? 'Assignment declined and returned to review.' : 'Repair work started.')
     } catch (e) { setError(e.message) } finally { setBusy(false) }
   }
 
@@ -199,7 +213,24 @@ function App() {
     setBusy(true)
     try {
       await request(`/reports/${reportId}/assignments`, { method: 'POST', token, body: { authority_id: Number(authorityId) } })
-      await refreshReports(); setNotice('Report assigned to the selected authority.')
+      await Promise.all([refreshReports(), refreshPublicReports()]); setNotice('Report assigned to the selected authority.')
+    } catch (e) { setError(e.message) } finally { setBusy(false) }
+  }
+
+  const reassignReport = async (assignmentId, authorityId) => {
+    if (!authorityId) return
+    setBusy(true); setError('')
+    try {
+      await request(`/assignments/${assignmentId}/reassign`, { method: 'POST', token, body: { authority_id: Number(authorityId) } })
+      await Promise.all([refreshReports(), refreshPublicReports()]); setNotice('Report reassigned. The previous assignment remains in its history.')
+    } catch (e) { setError(e.message) } finally { setBusy(false) }
+  }
+
+  const cancelAssignment = async (assignmentId) => {
+    setBusy(true); setError('')
+    try {
+      await request(`/assignments/${assignmentId}/cancel`, { method: 'POST', token, body: {} })
+      await Promise.all([refreshReports(), refreshPublicReports()]); setNotice('Assignment cancelled. The report returned to review.')
     } catch (e) { setError(e.message) } finally { setBusy(false) }
   }
 
@@ -207,8 +238,7 @@ function App() {
     setBusy(true); setError('')
     try {
       await request('/authorities', { method: 'POST', token, body: payload })
-      const latest = await request('/authorities', { token })
-      setAuthorities(latest); setNotice('Authority account is ready. Sign in at /staff with the assigned email and password.')
+      await refreshAuthorities(); setNotice('Authority account is ready. Sign in at /staff with the assigned email and password.')
       return true
     } catch (e) { setError(e.message); return false } finally { setBusy(false) }
   }
@@ -226,11 +256,8 @@ function App() {
     setBusy(true); setError('')
     try {
       await request(`/authorities/${authorityId}`, { method: 'DELETE', token })
-      const [latestAuthorities] = await Promise.all([
-        request('/authorities', { token }), refreshReports(), refreshPublicReports(),
-      ])
-      setAuthorities(latestAuthorities)
-      setNotice('Authority team deleted. Reports without another assigned authority were returned to review.')
+      await Promise.all([refreshAuthorities(), refreshReports(), refreshPublicReports()])
+      setNotice('Authority team deactivated. Its assignment and repair history has been preserved.')
     } catch (e) { setError(e.message) } finally { setBusy(false) }
   }
 
@@ -263,7 +290,7 @@ function App() {
         </>
       ) : (
         <StaffLayout user={user} active={pageView} onNavigate={setView} onSignOut={signOut}>
-          {view === 'city-map' ? <CityMap reports={reports} onBack={() => setView(portal)} /> : portal === 'admin' ? <AdminDashboard user={user} reports={reports} authorities={authorities} facilities={facilities} busy={busy} onAssign={assignReport} onDeleteReport={deleteReport} onDeleteAuthority={deleteAuthority} onCreateAuthority={createAuthority} onImport={importFacilities} onRefresh={refreshReports} onMap={() => setView('city-map')} view={view} />
+          {view === 'city-map' ? <CityMap reports={reports} onBack={() => setView(portal)} /> : portal === 'admin' ? <AdminDashboard user={user} reports={reports} authorities={authorities} facilities={facilities} busy={busy} onAssign={assignReport} onReassign={reassignReport} onCancelAssignment={cancelAssignment} onDeleteReport={deleteReport} onDeleteAuthority={deleteAuthority} onCreateAuthority={createAuthority} onImport={importFacilities} onRefresh={refreshReports} onMap={() => setView('city-map')} view={view} />
             : <AuthorityDashboard user={user} reports={reports} authorities={authorities} onRepair={submitRepair} busy={busy} onRefresh={refreshReports} view={view} onMap={() => setView('city-map')} />}
         </StaffLayout>
       )}
@@ -390,7 +417,7 @@ function ReportCard({ report }) {
   const status = report.status === 'reported' ? 'Submitted' : labelStatus(report.status)
   return <article className="report-card"><div className="report-card-head"><span className="report-id">REPORT PH-{String(report.report_id).padStart(4, '0')}</span><span className={`status-pill status-${report.status}`}>{status}</span></div><h3>{report.description}</h3><p className="report-meta">{report.address || 'Location added'} · {shortDate(report.created_at)} · {report.priority_level} priority · {Number(report.priority_score).toFixed(2)} points</p>
     <div className="timeline-list">{(report.history || []).slice(-2).reverse().map((item, index) => <div className="timeline-item" key={item.history_id}><span className={`timeline-dot ${index === 0 ? 'timeline-current' : ''}`} /><div><strong>{labelStatus(item.status)}</strong><span>{item.note || 'Status updated'} · {shortDate(item.changed_at)}</span></div></div>)}</div>
-    {report.assignments?.length > 0 && <p className="assigned-note">Crew assigned · {labelStatus(report.assignments.at(-1).assignment_status)}</p>}
+    {currentAssignment(report) && <p className="assigned-note">Crew assigned · {labelStatus(currentAssignment(report).assignment_status)}</p>}
   </article>
 }
 
@@ -416,13 +443,14 @@ function StaffLayout({ user, active, onNavigate, onSignOut, children }) {
   return <div className="staff-layout"><aside className="staff-sidebar"><div className="staff-brand"><Brand light /><span className="sidebar-subtitle">CITY OPERATIONS</span></div><div className="sidebar-section-label">OPERATIONS</div><nav className="staff-nav">{nav.map(([id, icon, label]) => <button className={active === id ? 'staff-nav-active' : ''} key={id} onClick={() => onNavigate(id)}>{icon}<span>{label}</span></button>)}</nav><div className="sidebar-user"><div className="sidebar-avatar">{user.full_name.slice(0, 1)}</div><div><strong>{user.full_name}</strong><span>{user.role === 'admin' ? 'Administrator' : 'Road Authority Officer'}</span></div><button title="Sign out" onClick={onSignOut}><LogOut size={15} /></button></div></aside><div className="staff-main"><header className="staff-topbar"><span>Operations <b>/</b> {labelStatus(active)}</span><div><span className="staff-date">{new Intl.DateTimeFormat('en-IN', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }).format(new Date())}</span><button className="icon-button"><Bell size={17} /></button><div className="top-avatar">{user.full_name.slice(0, 1)}</div><button className="staff-mobile-logout" onClick={onSignOut}><LogOut size={14} /><span>Sign out</span></button></div></header><main className="staff-content">{children}</main></div></div>
 }
 
-function AdminDashboard({ user, reports, authorities, facilities, busy, onAssign, onDeleteReport, onDeleteAuthority, onCreateAuthority, onImport, onRefresh, onMap, view }) {
+function AdminDashboard({ user, reports, authorities, facilities, busy, onAssign, onReassign, onCancelAssignment, onDeleteReport, onDeleteAuthority, onCreateAuthority, onImport, onRefresh, onMap, view }) {
   const [filter, setFilter] = useState('All')
   const [search, setSearch] = useState('')
   const [addingAuthority, setAddingAuthority] = useState(false)
   const [selectedReport, setSelectedReport] = useState(null)
   const emptyAuthorityForm = { full_name: '', authority_name: '', authority_type: 'Municipal road department', email: '', password: '', jurisdiction: 'Pune' }
   const [authorityForm, setAuthorityForm] = useState(emptyAuthorityForm)
+  const activeAuthorities = authorities.filter((authority) => authority.active)
   const pending = reports.filter((r) => ['reported', 'under_review'].includes(r.status))
   const filtered = reports.filter((r) => {
     const matchHistory = view !== 'repair-history' || r.status === 'repaired'
@@ -439,8 +467,13 @@ function AdminDashboard({ user, reports, authorities, facilities, busy, onAssign
     }
   }
   const confirmDeleteAuthority = (authority) => {
-    if (window.confirm(`Permanently delete ${authority.authority_name}? Their login will lose authority access, assignments and repair evidence will be removed, and reports with no other assigned authority will return to review.`)) {
+    if (window.confirm(`Deactivate ${authority.authority_name}? Their login will lose authority access, active assignments will be cancelled, and all assignment and repair evidence history will be kept.`)) {
       onDeleteAuthority(authority.authority_id)
+    }
+  }
+  const confirmCancelAssignment = (assignment) => {
+    if (window.confirm('Cancel this repair assignment? The authority will lose access to the active task, and the report will return to review. The assignment record and evidence will remain in history.')) {
+      onCancelAssignment(assignment.assignment_id)
     }
   }
   return <div className="staff-dashboard page-in">
@@ -448,20 +481,48 @@ function AdminDashboard({ user, reports, authorities, facilities, busy, onAssign
     <div className="metric-grid four-cols"><Metric icon={<ClipboardList />} label="Reports this month" value={reports.length.toLocaleString()} hint="All reported issues" tone="blue" /><Metric icon={<Eye />} label="Awaiting verification" value={pending.length} hint="Needs review" tone="amber" /><Metric icon={<Siren />} label="Active hazards" value={reports.filter((r) => !['repaired', 'rejected'].includes(r.status)).length} hint={`${facilities.length} mapped facilities`} tone="red" /><Metric icon={<CheckCircle2 />} label="Repairs completed" value={resolving} hint="Verified repairs" tone="green" /></div>
     <div className="staff-dashboard-grid"><section className="panel reports-panel"><div className="panel-head"><div><h2>{view === 'queue' ? 'Reports queue' : 'Reports to review'}</h2><p>Review evidence, compare proximity scores and assign the responsible crew.</p></div><button className="link-button" onClick={() => onRefresh()}>Refresh <ArrowRight size={14} /></button></div>
       <div className="table-toolbar"><div className="search-box"><Search size={15} /><input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search reports" /></div><div className="filter-wrap"><Filter size={14} /><select value={filter} onChange={(e) => setFilter(e.target.value)}><option>All</option><option>Severe</option><option>Moderate</option><option>Minor</option><option>reported</option><option>assigned</option></select><ChevronDown size={13} /></div></div>
-      <div className="table-scroll"><table className="data-table"><thead><tr><th>REPORT</th><th>LOCATION / NEAREST FACILITY</th><th>PRIORITY</th><th>STATUS</th><th>ACTION</th></tr></thead><tbody>{filtered.slice(0, 30).map((r) => <tr key={r.report_id}><td><button type="button" className="table-id report-id-button" onClick={() => setSelectedReport(r)} title="View report details">PH-{String(r.report_id).padStart(4, '0')}</button><span className="table-description">{r.description}</span></td><td>{r.address || `${r.latitude.toFixed(3)}, ${r.longitude.toFixed(3)}`}<span className="table-description">{shortDate(r.created_at)}</span></td><td><PriorityPill level={r.priority_level} /></td><td><span className={`status-pill status-${r.status}`}>{labelStatus(r.status)}</span></td><td><div style={{ display: 'grid', gap: 6, justifyItems: 'start' }}>{r.status === 'reported' || r.status === 'under_review' ? <select className="assign-select" defaultValue="" onChange={(e) => onAssign(r.report_id, e.target.value)} disabled={!authorities.length || busy}><option value="">Assign authority</option>{authorities.map((a) => <option key={a.authority_id} value={a.authority_id}>{a.authority_name}</option>)}</select> : <span className="assigned-authority-name">{r.assignments?.length ? authorities.find((a) => a.authority_id === r.assignments.at(-1).authority_id)?.authority_name || 'Assigned authority' : 'Unassigned'}</span>}<button type="button" className="text-button" style={{ color: '#c64646' }} onClick={() => confirmDelete(r)} disabled={busy} title="Permanently delete this report"><Trash2 size={12} /> Delete</button></div></td></tr>)}</tbody></table></div>
+      <div className="table-scroll"><table className="data-table"><thead><tr><th>REPORT</th><th>LOCATION / NEAREST FACILITY</th><th>PRIORITY</th><th>STATUS</th><th>ACTION</th></tr></thead><tbody>{filtered.slice(0, 30).map((r) => {
+        const assignment = currentAssignment(r)
+        const lastAssignment = r.assignments?.at(-1)
+        const authorityName = (authorityId) => authorities.find((authority) => authority.authority_id === authorityId)?.authority_name || `Authority #${authorityId}`
+        const closed = ['repaired', 'rejected'].includes(r.status)
+        return <tr key={r.report_id}>
+          <td><button type="button" className="table-id report-id-button" onClick={() => setSelectedReport(r)} title="View report details">PH-{String(r.report_id).padStart(4, '0')}</button><span className="table-description">{r.description}</span></td>
+          <td>{r.address || `${r.latitude.toFixed(3)}, ${r.longitude.toFixed(3)}`}<span className="table-description">{shortDate(r.created_at)}</span></td>
+          <td><PriorityPill level={r.priority_level} /></td>
+          <td><span className={`status-pill status-${r.status}`}>{labelStatus(r.status)}</span></td>
+          <td><div className="assignment-actions">
+            {assignment ? <>
+              <span className="assigned-authority-name">Assigned to {authorityName(assignment.authority_id)}</span>
+              <select className="assign-select" value="" onChange={(event) => onReassign(assignment.assignment_id, event.target.value)} disabled={!activeAuthorities.some((authority) => authority.authority_id !== assignment.authority_id) || busy} aria-label="Reassign report">
+                <option value="">Reassign to…</option>
+                {activeAuthorities.filter((authority) => authority.authority_id !== assignment.authority_id).map((authority) => <option key={authority.authority_id} value={authority.authority_id}>{authority.authority_name}</option>)}
+              </select>
+              <button type="button" className="text-button cancel-assignment-button" onClick={() => confirmCancelAssignment(assignment)} disabled={busy}>Cancel assignment</button>
+            </> : closed ? <span className="assigned-authority-name">{lastAssignment ? `${labelStatus(lastAssignment.assignment_status)} · ${authorityName(lastAssignment.authority_id)}` : 'Unassigned'}</span> : <select className="assign-select" defaultValue="" onChange={(event) => onAssign(r.report_id, event.target.value)} disabled={!authorities.length || busy} aria-label="Assign report">
+              <option value="">Assign authority</option>
+              {activeAuthorities.map((authority) => <option key={authority.authority_id} value={authority.authority_id}>{authority.authority_name}</option>)}
+            </select>}
+            <button type="button" className="text-button delete-report-button" onClick={() => confirmDelete(r)} disabled={busy} title="Permanently delete this report"><Trash2 size={12} /> Delete</button>
+          </div></td>
+        </tr>
+      })}</tbody></table></div>
       {!filtered.length && <div className="table-empty">No reports match this filter yet.</div>}
       <div className="panel-foot"><span>{pending.length} reports are waiting for verification</span><button className="link-button" onClick={onMap}>View city map <ArrowRight size={14} /></button></div>
     </section><div className="side-panels"><section className="panel facility-panel"><div className="panel-head"><div><h2>Nearby facilities</h2><p>Imported from OpenStreetMap</p></div><span className="panel-icon"><MapPin size={17} /></span></div><strong className="big-blue-number">{facilities.length}</strong><p className="tiny-muted">Mapped sensitive sites</p><div className="facility-progress"><i style={{ width: `${Math.min(100, facilities.length * 7)}%` }} /></div><span className="facility-kinds">Schools · hospitals · police · fire services</span><button className="link-button" onClick={() => onImport()} disabled={busy}>Sync nearby places <ArrowRight size={13} /></button></section>
       <section className="panel activity-panel"><div className="panel-head"><div><h2>Latest activity</h2><p>Recent neighborhood updates</p></div><Activity size={16} color="#8b9ab2" /></div>{reports.slice(0, 4).map((r) => <div className="mini-activity" key={r.report_id}><span className={`mini-dot ${r.status === 'repaired' ? 'dot-green' : ''}`} /><div><strong>{r.status === 'repaired' ? 'Repair confirmed' : r.status === 'reported' ? 'New hazard reported' : 'Crew assigned'}</strong><span>{r.address || r.description.slice(0, 32)} · {ago(r.updated_at)}</span></div></div>)}</section></div></div>
-    <div className="staff-bottom-grid"><section className="panel ward-panel"><div className="panel-head"><div><h2>Report activity by priority</h2><p>Reports grouped by severity.</p></div></div>{['Severe', 'Moderate', 'Minor'].map((level) => { const n = reports.filter((r) => r.priority_level === level).length; return <div className="bar-row" key={level}><span>{level}</span><div><i className={`bar-${level.toLowerCase()}`} style={{ width: `${reports.length ? Math.max(8, (n / reports.length) * 100) : 8}%` }} /></div><b>{n}</b></div> })}</section><section className="panel crew-panel"><div className="panel-head"><div><h2>Authority teams</h2><p>Available for report assignment.</p></div><button className="link-button" onClick={() => setAddingAuthority(!addingAuthority)}><Plus size={13} /> Add authority</button></div>{addingAuthority && <form className="authority-form" onSubmit={async (event) => { event.preventDefault(); if (await onCreateAuthority(authorityForm)) { setAddingAuthority(false); setAuthorityForm(emptyAuthorityForm) } }}><input required minLength="2" placeholder="Authority contact full name" value={authorityForm.full_name} onChange={(e) => setAuthorityForm({ ...authorityForm, full_name: e.target.value })} /><input required minLength="2" placeholder="Authority name" value={authorityForm.authority_name} onChange={(e) => setAuthorityForm({ ...authorityForm, authority_name: e.target.value })} /><input required type="email" placeholder="Sign-in email" value={authorityForm.email} onChange={(e) => setAuthorityForm({ ...authorityForm, email: e.target.value })} /><input required type="password" minLength="8" maxLength="128" autoComplete="new-password" placeholder="Initial password (8+ characters)" value={authorityForm.password} onChange={(e) => setAuthorityForm({ ...authorityForm, password: e.target.value })} /><input required placeholder="Type (e.g. Municipal department)" value={authorityForm.authority_type} onChange={(e) => setAuthorityForm({ ...authorityForm, authority_type: e.target.value })} /><input placeholder="Jurisdiction" value={authorityForm.jurisdiction} onChange={(e) => setAuthorityForm({ ...authorityForm, jurisdiction: e.target.value })} /><button className="button button-primary button-full" disabled={busy}>Save authority</button><p>Set the repair authority’s sign-in email and initial password. They can sign in at /staff.</p></form>}{authorities.map((a) => <div className="crew-row" key={a.authority_id}><span className="crew-avatar">{a.authority_name.slice(0, 1)}</span><div><strong>{a.authority_name}</strong><span>{a.authority_type} · {a.jurisdiction || 'Pune'}</span></div><button type="button" className="delete-authority-button" aria-label={`Delete ${a.authority_name}`} title="Delete authority team" onClick={() => confirmDeleteAuthority(a)} disabled={busy}><Trash2 size={13} /></button></div>)}</section></div>
+    <div className="staff-bottom-grid"><section className="panel ward-panel"><div className="panel-head"><div><h2>Report activity by priority</h2><p>Reports grouped by severity.</p></div></div>{['Severe', 'Moderate', 'Minor'].map((level) => { const n = reports.filter((r) => r.priority_level === level).length; return <div className="bar-row" key={level}><span>{level}</span><div><i className={`bar-${level.toLowerCase()}`} style={{ width: `${reports.length ? Math.max(8, (n / reports.length) * 100) : 8}%` }} /></div><b>{n}</b></div> })}</section><section className="panel crew-panel"><div className="panel-head"><div><h2>Authority teams</h2><p>Available for report assignment.</p></div><button className="link-button" onClick={() => setAddingAuthority(!addingAuthority)}><Plus size={13} /> Add authority</button></div>{addingAuthority && <form className="authority-form" onSubmit={async (event) => { event.preventDefault(); if (await onCreateAuthority(authorityForm)) { setAddingAuthority(false); setAuthorityForm(emptyAuthorityForm) } }}><input required minLength="2" placeholder="Authority contact full name" value={authorityForm.full_name} onChange={(e) => setAuthorityForm({ ...authorityForm, full_name: e.target.value })} /><input required minLength="2" placeholder="Authority name" value={authorityForm.authority_name} onChange={(e) => setAuthorityForm({ ...authorityForm, authority_name: e.target.value })} /><input required type="email" placeholder="Sign-in email" value={authorityForm.email} onChange={(e) => setAuthorityForm({ ...authorityForm, email: e.target.value })} /><input required type="password" minLength="8" maxLength="128" autoComplete="new-password" placeholder="Initial password (8+ characters)" value={authorityForm.password} onChange={(e) => setAuthorityForm({ ...authorityForm, password: e.target.value })} /><input required placeholder="Type (e.g. Municipal department)" value={authorityForm.authority_type} onChange={(e) => setAuthorityForm({ ...authorityForm, authority_type: e.target.value })} /><input placeholder="Jurisdiction" value={authorityForm.jurisdiction} onChange={(e) => setAuthorityForm({ ...authorityForm, jurisdiction: e.target.value })} /><button className="button button-primary button-full" disabled={busy}>Save authority</button><p>Set the repair authority’s sign-in email and initial password. They can sign in at /staff.</p></form>}{activeAuthorities.map((a) => <div className="crew-row" key={a.authority_id}><span className="crew-avatar">{a.authority_name.slice(0, 1)}</span><div><strong>{a.authority_name}</strong><span>{a.authority_type} · {a.jurisdiction || 'Pune'}</span></div><button type="button" className="delete-authority-button" aria-label={`Deactivate ${a.authority_name}`} title="Deactivate authority team" onClick={() => confirmDeleteAuthority(a)} disabled={busy}><Trash2 size={13} /></button></div>)}</section></div>
     {selectedReport && <ReportDetailModal report={selectedReport} authorities={authorities} onClose={() => setSelectedReport(null)} />}
   </div>
 }
 
 function ReportDetailModal({ report, authorities, onClose }) {
   const reportLabel = `PH-${String(report.report_id).padStart(4, '0')}`
-  const assignment = report.assignments?.at(-1)
-  const authorityName = authorities.find((authority) => authority.authority_id === assignment?.authority_id)?.authority_name
+  const assignments = report.assignments || []
+  const active = currentAssignment(report)
+  const assignment = active || assignments.at(-1)
+  const authorityName = (authorityId) => authorities.find((authority) => authority.authority_id === authorityId)?.authority_name || `Authority #${authorityId}`
+  const assignedAuthorityLabel = assignment ? `${active ? '' : `${labelStatus(assignment.assignment_status)} · `}${authorityName(assignment.authority_id)}` : 'Not assigned'
   const photoUrl = (path) => `${API.replace('/api/v1', '')}${path}`
   return <div className="report-detail-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose() }}>
     <section className="report-detail-modal" role="dialog" aria-modal="true" aria-labelledby="report-detail-title">
@@ -470,9 +531,10 @@ function ReportDetailModal({ report, authorities, onClose }) {
         <div className="report-detail-photos">{report.images?.length ? report.images.map((image) => <img key={image.image_id} src={photoUrl(image.image_path)} alt={`Pothole evidence for ${reportLabel}`} />) : <div className="report-detail-no-photo"><Camera size={24} /><span>No pothole photo attached</span></div>}</div>
         <div className="report-detail-info">
           <div className="report-detail-title-row"><div><span className="eyebrow">DESCRIPTION</span><h3>{report.description}</h3></div><PriorityPill level={report.priority_level} /></div>
-          <div className="report-detail-facts"><div><span>LOCATION</span><strong>{report.address || `${report.latitude.toFixed(5)}, ${report.longitude.toFixed(5)}`}</strong><small>{report.latitude.toFixed(5)}, {report.longitude.toFixed(5)}</small></div><div><span>STATUS</span><strong>{labelStatus(report.status)}</strong></div><div><span>SEVERITY SCORE</span><strong>{Number(report.priority_score).toFixed(2)} points</strong></div><div><span>REPORTED</span><strong>{new Intl.DateTimeFormat('en-IN', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(report.created_at))}</strong></div><div><span>ASSIGNED AUTHORITY</span><strong>{authorityName || 'Not assigned'}</strong></div></div>
+          <div className="report-detail-facts"><div><span>LOCATION</span><strong>{report.address || `${report.latitude.toFixed(5)}, ${report.longitude.toFixed(5)}`}</strong><small>{report.latitude.toFixed(5)}, {report.longitude.toFixed(5)}</small></div><div><span>STATUS</span><strong>{labelStatus(report.status)}</strong></div><div><span>SEVERITY SCORE</span><strong>{Number(report.priority_score).toFixed(2)} points</strong></div><div><span>REPORTED</span><strong>{new Intl.DateTimeFormat('en-IN', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(report.created_at))}</strong></div><div><span>ASSIGNED AUTHORITY</span><strong>{assignedAuthorityLabel}</strong></div></div>
           <div className="report-detail-history"><span className="eyebrow">STATUS HISTORY</span>{report.history?.length ? <ol>{report.history.map((entry) => <li key={entry.history_id}><strong>{labelStatus(entry.status)}</strong><span>{entry.note || 'Status updated'} · {shortDate(entry.changed_at)}</span></li>)}</ol> : <p>No status changes recorded.</p>}</div>
-          {assignment?.evidence?.length > 0 && <div className="report-detail-history"><span className="eyebrow">REPAIR EVIDENCE</span><div className="report-detail-evidence">{assignment.evidence.map((evidence) => <img key={evidence.evidence_id} src={photoUrl(evidence.filepath)} alt="Repair completion evidence" />)}</div></div>}
+          <div className="report-detail-history"><span className="eyebrow">ASSIGNMENT HISTORY</span>{assignments.length ? <ol>{assignments.map((entry) => <li key={entry.assignment_id}><strong>{authorityName(entry.authority_id)} · {labelStatus(entry.assignment_status)}</strong><span>Assigned {shortDate(entry.assigned_at)}</span></li>)}</ol> : <p>No repair assignments recorded.</p>}</div>
+          {assignments.some((entry) => entry.evidence?.length) && <div className="report-detail-history"><span className="eyebrow">REPAIR EVIDENCE</span><div className="report-detail-evidence">{assignments.flatMap((entry) => entry.evidence || []).map((evidence) => <img key={evidence.evidence_id} src={photoUrl(evidence.filepath)} alt="Repair completion evidence" />)}</div></div>}
         </div>
       </div>
     </section>
@@ -480,8 +542,15 @@ function ReportDetailModal({ report, authorities, onClose }) {
 }
 
 function AuthorityDashboard({ user, reports, authorities, onRepair, busy, onRefresh, view, onMap }) {
-  const authorityIds = authorities.filter((authority) => authority.email?.toLowerCase() === user.email.toLowerCase()).map((authority) => authority.authority_id)
-  const tasks = reports.filter((r) => r.assignments?.some((assignment) => authorityIds.includes(assignment.authority_id)))
+  const authorityIds = authorities.filter((authority) => authority.active && authority.email?.toLowerCase() === user.email.toLowerCase()).map((authority) => authority.authority_id)
+  const tasks = reports.filter((report) => {
+    const assignment = currentAssignment(report)
+    if (view === 'repair-history') {
+      const latest = report.assignments?.at(-1)
+      return report.status === 'repaired' && latest?.assignment_status === 'completed' && authorityIds.includes(latest.authority_id)
+    }
+    return assignment && authorityIds.includes(assignment.authority_id)
+  })
   const active = tasks.filter((r) => r.status !== 'repaired')
   return <div className="staff-dashboard page-in"><div className="staff-heading"><div><p className="eyebrow">ROAD AUTHORITY PORTAL</p><h1>Good morning, {user.full_name.split(' ')[0]}</h1><p className="muted">View and update assigned repair progress.</p></div><button className="button button-outline" onClick={onRefresh}><Activity size={15} /> Refresh</button></div>
     <div className="metric-grid four-cols"><Metric icon={<ClipboardList />} label="Assigned reports" value={tasks.length} hint="Your current queue" tone="blue" /><Metric icon={<Eye />} label="Pending inspection" value={active.filter((r) => r.status === 'assigned').length} hint="Ready for inspection" tone="amber" /><Metric icon={<Construction />} label="Active repairs" value={active.filter((r) => r.status === 'in_progress').length} hint="Work in progress" tone="red" /><Metric icon={<CheckCircle2 />} label="Repairs completed" value={tasks.filter((r) => r.status === 'repaired').length} hint="Completed reports" tone="green" /></div>
@@ -494,10 +563,15 @@ function AuthorityDashboard({ user, reports, authorities, onRepair, busy, onRefr
 function AuthorityTask({ report, onRepair, busy }) {
   const [note, setNote] = useState('')
   const [image, setImage] = useState(null)
-  const assignment = report.assignments?.[0]
+  const assignment = currentAssignment(report) || report.assignments?.at(-1)
+  const declineAssignment = () => {
+    if (window.confirm('Decline this assignment? It will return to the city review queue.')) {
+      onRepair(assignment.assignment_id, 'declined', note || 'Authority declined the assignment')
+    }
+  }
   return <article className="authority-task"><div className="task-title-row"><div><span className="report-id">PH-{String(report.report_id).padStart(4, '0')}</span><span className={`status-pill status-${report.status}`}>{labelStatus(report.status)}</span></div><PriorityPill level={report.priority_level} /></div><h3>{report.description}</h3><p className="report-meta">{report.address || 'Location added'} · {shortDate(report.created_at)}</p>
     {report.images?.[0] && <img className="task-photo" src={`${API.replace('/api/v1', '')}${report.images[0].image_path}`} alt="Road hazard" />}
-    {report.status !== 'repaired' && assignment && <><label className="evidence-upload"><UploadCloud size={17} /><span>{image ? image.name : 'Attach repair photo'}</span><input type="file" accept="image/jpeg,image/png,image/webp" onChange={(e) => setImage(e.target.files?.[0])} /></label><textarea rows="2" value={note} onChange={(e) => setNote(e.target.value)} placeholder="Repair update notes (optional)" /><div className="task-actions">{report.status === 'assigned' && <button className="button button-outline" disabled={busy} onClick={() => onRepair(assignment.assignment_id, 'in_progress', note, image)}>Start repair</button>}<button className="button button-primary" disabled={busy || !image} onClick={() => onRepair(assignment.assignment_id, 'completed', note || 'Repair completed', image)}>Mark repaired</button></div></>}
+    {report.status !== 'repaired' && assignment && <><label className="evidence-upload"><UploadCloud size={17} /><span>{image ? image.name : 'Attach repair photo to complete'}</span><input type="file" accept="image/jpeg,image/png,image/webp" onChange={(e) => setImage(e.target.files?.[0])} /></label><textarea rows="2" value={note} onChange={(e) => setNote(e.target.value)} placeholder="Repair update notes (optional)" /><div className="task-actions">{assignment.assignment_status !== 'in_progress' && <><button className="button button-outline" disabled={busy} onClick={() => onRepair(assignment.assignment_id, 'in_progress', note)}>Start repair</button><button className="button button-outline decline-assignment-button" disabled={busy} onClick={declineAssignment}>Decline</button></>}<button className="button button-primary" disabled={busy || !image || assignment.assignment_status !== 'in_progress'} onClick={() => onRepair(assignment.assignment_id, 'completed', note || 'Repair completed', image)}>Mark repaired</button></div></>}
     {report.status === 'repaired' && <div className="repair-complete"><CheckCircle2 size={16} /> Repair completed</div>}
   </article>
 }

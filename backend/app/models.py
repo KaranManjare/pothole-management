@@ -5,6 +5,8 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database import Base
 
+ACTIVE_ASSIGNMENT_STATUSES = {"assigned", "accepted", "in_progress"}
+
 
 def utcnow() -> datetime:
     return datetime.now(timezone.utc)
@@ -78,7 +80,9 @@ class PotholeReport(Base):
     citizen: Mapped[User] = relationship(back_populates="reports")
     images: Mapped[list["ReportImage"]] = relationship(back_populates="report", cascade="all, delete-orphan")
     history: Mapped[list["StatusHistory"]] = relationship(back_populates="report", cascade="all, delete-orphan", order_by="StatusHistory.changed_at")
-    assignments: Mapped[list["AuthorityAssignment"]] = relationship(back_populates="report", cascade="all, delete-orphan")
+    assignments: Mapped[list["AuthorityAssignment"]] = relationship(
+        back_populates="report", cascade="all, delete-orphan", order_by="AuthorityAssignment.assignment_id"
+    )
 
 
 class ReportImage(Base):
