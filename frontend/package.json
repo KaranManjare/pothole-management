@@ -17,5 +17,8 @@
     "react-dom": "^18.3.1",
     "react-leaflet": "^4.2.1",
     "vite": "^6.0.7"
+  },
+  "allowScripts": {
+    "esbuild@0.25.12": true
   }
 }
