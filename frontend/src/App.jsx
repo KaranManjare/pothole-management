@@ -338,39 +338,147 @@ function StaffAccessDenied({ onBack, onSignOut }) {
 }
 
 function CitizenHome({ user, reports, facilities, onNavigate }) {
-  const recent = [...reports].sort((a, b) => new Date(b.created_at) - new Date(a.created_at)).slice(0, 3)
-  const resolved = reports.filter((report) => report.status === 'repaired').length
-  const active = reports.filter((report) => !['repaired', 'rejected'].includes(report.status)).length
-  return <div className="citizen-page home-page page-in">
-    <header className="home-intro">
-      <div className="home-intro-copy">
-        <p className="eyebrow">{user ? `WELCOME BACK, ${user.full_name.split(' ')[0].toUpperCase()}` : 'COMMUNITY ROAD WATCH · PUNE'}</p>
-        <h1>Safer streets start with a report.</h1>
-        <p className="muted">See road hazards around Pune and follow repairs as they happen. Sign in when you’re ready to report an issue.</p>
-        <div className="home-actions">
-          <button className="button button-primary report-cta" onClick={() => onNavigate('report')}><Plus size={18} /> Report a road issue</button>
-          <button className="button button-outline home-map-link" onClick={() => onNavigate('map')}>Explore map <ArrowRight size={16} /></button>
-        </div>
-      </div>
-      <aside className="home-snapshot" aria-label="Pune road report snapshot">
-        <div className="snapshot-heading"><span><i /> LIVE IN PUNE</span><MapPin size={17} /></div>
-        <div className="snapshot-route-art" aria-hidden="true"><span className="route-line route-line-one" /><span className="route-line route-line-two" /><span className="route-line route-line-three" /><span className="route-pin"><MapPin size={20} fill="currentColor" /></span></div>
-        <div className="snapshot-numbers"><div><strong>{active}</strong><span>Open reports</span></div><div><strong>{resolved}</strong><span>Repairs completed</span></div></div>
-      </aside>
-    </header>
-    <div className="home-content-grid">
-      <section className="section-block home-map-panel"><div className="section-heading"><div><h2>Road issues around you</h2><p>Kothrud and nearby areas</p></div><button className="link-button desktop-only" onClick={() => onNavigate('map')}>Full map <ArrowRight size={15} /></button></div>
-        <div className="home-map"><MapView reports={reports.slice(0, 7)} zoom={12} /><div className="map-caption"><MapPin size={13} /> Pune, Maharashtra <span>·</span> {facilities.length} nearby facilities</div></div>
-      </section>
-      <section className="section-block home-updates-panel"><div className="section-heading"><div><h2>Recent updates</h2><p>Latest community activity</p></div><button className="link-button" onClick={() => onNavigate('updates')}>See all <ArrowRight size={15} /></button></div>
-        {recent.length ? <div className="updates-list">{recent.map((r) => <div className="update-card" key={r.report_id}><span className={`update-dot ${r.status === 'repaired' ? 'dot-green' : ''}`} /><div><strong>{r.description}</strong><span>{labelStatus(r.status)} · {r.priority_level}</span></div><small>{ago(r.updated_at)}</small></div>)}</div>
-          : <div className="empty-card"><div className="empty-icon"><Construction size={19} /></div><div><strong>No road reports nearby yet</strong><span>Be the first to help your neighborhood.</span></div></div>}
-      </section>
-    </div>
-    <div className="citizen-stat-row home-stat-row"><div className="soft-stat"><span>Open reports</span><strong>{active}</strong></div><div className="soft-stat"><span>Repairs completed</span><strong>{resolved}</strong></div><div className="soft-stat"><span>Nearby facilities</span><strong>{facilities.length}</strong></div></div>
-  </div>
-}
+  const recent = [...reports]
+    .sort((a, b) => new Date(b.created_at) - new Date(a.created_at))
+    .slice(0, 3)
 
+  const firstName = user?.full_name?.split(' ')[0] || 'there'
+  const totalReports = reports.length
+  const activeReports = reports.filter(
+    (report) => !['repaired', 'rejected'].includes(report.status)
+  ).length
+  const repairedReports = reports.filter(
+    (report) => report.status === 'repaired'
+  ).length
+
+  return (
+    <div className="citizen-page resident-home page-in">
+
+      <section className="resident-welcome">
+
+        <div className="resident-welcome-copy">
+          <p className="resident-greeting">
+            Good morning, {firstName}
+          </p>
+
+          <h1>
+            Make your streets
+            <br />
+            safer, together.
+          </h1>
+
+          <p className="resident-description">
+            Report a road issue and follow its repair.
+          </p>
+
+          <button
+            className="resident-report-button"
+            onClick={() => onNavigate('report')}
+          >
+            <Plus size={19} />
+            Report a road issue
+          </button>
+        </div>
+
+        <div className="resident-snapshot">
+          <p className="snapshot-label">ROAD SAFETY SNAPSHOT</p>
+
+          <div className="snapshot-metric">
+            <span>Total public reports</span>
+            <strong>{totalReports}</strong>
+          </div>
+
+          <div className="snapshot-metric">
+            <span>Active road issues</span>
+            <strong>{activeReports}</strong>
+          </div>
+
+          <div className="snapshot-metric">
+            <span>Repairs completed</span>
+            <strong>{repairedReports}</strong>
+          </div>
+        </div>
+
+      </section>
+      <section className="resident-neighborhood">
+
+      <div className="resident-section-heading">
+        <div>
+          <h2>Around your neighborhood</h2>
+          <p>Kothrud, Pune</p>
+        </div>
+
+        <button
+          className="link-button"
+          onClick={() => onNavigate('map')}
+        >
+          Full map <ArrowRight size={14} />
+        </button>
+      </div>
+
+      <div className="resident-map">
+        <MapView reports={reports.slice(0, 7)} zoom={12} />
+      </div>
+
+      <div className="resident-map-caption">
+        <MapPin size={13} />
+        Pune, Maharashtra
+        <span>·</span>
+        {facilities.length} nearby facilities
+      </div>
+
+    </section>  
+
+      <section className="resident-updates">
+
+        <div className="resident-section-heading">
+          <h2>Recent updates</h2>
+
+          <button
+            className="link-button"
+            onClick={() => onNavigate('updates')}
+          >
+            See all <ArrowRight size={14} />
+          </button>
+        </div>
+
+        {recent.length ? (
+          <div className="resident-update-list">
+            {recent.map((report) => (
+              <article
+                className="resident-update-card"
+                key={report.report_id}
+              >
+                <span className={`resident-update-dot ${
+                  report.status === 'repaired' ? 'resolved' : ''
+                }`} />
+
+                <div>
+                  <strong>{report.description}</strong>
+                  <span>
+                    {labelStatus(report.status)} · {report.priority_level}
+                  </span>
+                </div>
+
+                <small>{ago(report.updated_at)}</small>
+              </article>
+            ))}
+          </div>
+        ) : (
+          <div className="resident-empty">
+            <Construction size={20} />
+            <div>
+              <strong>No road reports nearby yet</strong>
+              <span>Be the first to help your neighborhood.</span>
+            </div>
+          </div>
+        )}
+
+      </section>
+
+    </div>
+  )
+}
 function ReportWizard({ onSubmit, onCancel, busy }) {
   const [step, setStep] = useState(1)
   const [description, setDescription] = useState('')
