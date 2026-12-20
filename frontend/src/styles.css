@@ -484,3 +484,281 @@
     font-weight: 700;
   }
 }
+/* Road Safety Snapshot - Mobile */
+.resident-snapshot {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 18px;
+  background: #f7faff;
+  border: 1px solid #e5edff;
+  border-radius: 15px;
+}
+
+.snapshot-label {
+  margin: 0 0 14px;
+  color: #71809a;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.8px;
+}
+
+.snapshot-metric {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 16px;
+  padding: 13px 0;
+  border-bottom: 1px solid #e5edff;
+}
+
+.snapshot-metric:last-child {
+  border-bottom: 0;
+  padding-bottom: 0;
+}
+
+.snapshot-metric span {
+  color: #64748b;
+  font-size: 13px;
+}
+
+.snapshot-metric strong {
+  color: #193553;
+  font-size: 20px;
+  font-weight: 700;
+  flex-shrink: 0;
+}
+
+
+/* Responsive polish: citizen report flow + mobile dashboard */
+@media (max-width: 899px) {
+  .citizen-main {
+    width: 100%;
+    min-width: 0;
+    padding-left: clamp(14px, 4.5vw, 22px);
+    padding-right: clamp(14px, 4.5vw, 22px);
+  }
+
+  .resident-home {
+    width: 100%;
+    min-width: 0;
+    gap: 22px;
+  }
+
+  .resident-welcome {
+    width: 100%;
+    min-width: 0;
+    gap: 18px;
+  }
+
+  .resident-welcome-copy {
+    width: 100%;
+    min-width: 0;
+  }
+
+  .resident-welcome h1 {
+    font-size: clamp(29px, 7.8vw, 36px);
+    line-height: 1.14;
+    letter-spacing: -1.1px;
+    overflow-wrap: normal;
+  }
+
+  .resident-description {
+    max-width: 38ch;
+  }
+
+  .resident-report-button {
+    width: 100%;
+    max-width: 100%;
+  }
+
+  .resident-snapshot {
+    width: 100%;
+    min-width: 0;
+    padding: 16px;
+  }
+
+  .snapshot-metric {
+    width: 100%;
+    min-width: 0;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 14px;
+  }
+
+  .snapshot-metric span {
+    flex: 1 1 auto;
+    min-width: 0;
+    line-height: 1.35;
+    overflow-wrap: anywhere;
+  }
+
+  .snapshot-metric strong {
+    flex: 0 0 auto;
+    min-width: 2ch;
+    margin-left: auto;
+    text-align: right;
+  }
+
+  .resident-neighborhood,
+  .resident-updates {
+    width: 100%;
+    min-width: 0;
+  }
+
+  .resident-map {
+    width: 100%;
+    height: clamp(210px, 58vw, 300px);
+  }
+
+  .wizard-page {
+    width: 100%;
+    min-width: 0;
+    padding-left: 0;
+    padding-right: 0;
+  }
+
+  .wizard-top,
+  .stepper,
+  .wizard-card {
+    width: 100%;
+    min-width: 0;
+  }
+
+  .wizard-card {
+    padding: clamp(14px, 4vw, 20px);
+  }
+
+  .camera-capture {
+    width: 100%;
+    min-width: 0;
+  }
+
+  .camera-live {
+    width: min(100%, 520px);
+    min-height: clamp(250px, 62svh, 430px);
+    max-height: 62svh;
+    aspect-ratio: 4 / 5;
+    margin: 12px auto;
+  }
+
+  .camera-live video {
+    width: 100%;
+    height: 100%;
+    min-height: 0;
+    max-height: none;
+    object-fit: cover;
+  }
+
+  .camera-target {
+    inset: 18% 14%;
+  }
+
+  .camera-shutter {
+    width: 100%;
+    min-height: 48px;
+  }
+
+  .camera-location-hint {
+    padding: 0 8px;
+    text-align: center;
+    line-height: 1.4;
+  }
+}
+
+@media (max-width: 480px) {
+  .citizen-main {
+    padding-top: 18px;
+    padding-bottom: calc(88px + env(safe-area-inset-bottom));
+  }
+
+  .resident-home {
+    gap: 20px;
+  }
+
+  .resident-section-heading {
+    gap: 10px;
+  }
+
+  .resident-section-heading h2 {
+    font-size: 16px;
+  }
+
+  .resident-section-heading .link-button {
+    flex: 0 0 auto;
+    white-space: nowrap;
+  }
+
+  .resident-snapshot {
+    padding: 15px;
+    border-radius: 13px;
+  }
+
+  .snapshot-label {
+    font-size: 10px;
+    letter-spacing: 0.7px;
+  }
+
+  .snapshot-metric {
+    padding: 11px 0;
+  }
+
+  .snapshot-metric span {
+    font-size: 12px;
+  }
+
+  .snapshot-metric strong {
+    font-size: 19px;
+  }
+
+  .wizard-top h1 {
+    font-size: clamp(19px, 5.5vw, 22px);
+  }
+
+  .stepper {
+    gap: 7px;
+    font-size: 8px;
+  }
+
+  .camera-live {
+    width: min(100%, 420px);
+    min-height: clamp(235px, 68svh, 390px);
+    max-height: 68svh;
+    border-radius: 13px;
+  }
+
+  .camera-live-tag {
+    top: 10px;
+    left: 10px;
+  }
+}
+
+@media (max-width: 360px) {
+  .resident-welcome h1 {
+    font-size: 28px;
+  }
+
+  .resident-snapshot {
+    padding: 13px;
+  }
+
+  .snapshot-metric {
+    gap: 10px;
+  }
+
+  .snapshot-metric span {
+    font-size: 11px;
+  }
+
+  .snapshot-metric strong {
+    font-size: 18px;
+  }
+
+  .wizard-card {
+    padding: 12px;
+  }
+
+  .stepper {
+    font-size: 7px;
+  }
+}
