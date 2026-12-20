@@ -351,6 +351,7 @@ function CitizenHome({ user, reports, facilities, onNavigate }) {
     (report) => report.status === 'repaired'
   ).length
 
+  
   return (
     <div className="citizen-page resident-home page-in">
 
@@ -381,7 +382,7 @@ function CitizenHome({ user, reports, facilities, onNavigate }) {
         </div>
 
         <div className="resident-snapshot">
-          <p className="snapshot-label">ROAD SAFETY SNAPSHOT</p>
+          <p className="snapshot-label">STREET REPORTS</p>
 
           <div className="snapshot-metric">
             <span>Total public reports</span>
